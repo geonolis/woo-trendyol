@@ -272,6 +272,84 @@ class Woo_Trendyol_Order_Sync {
         );
     }
 
+    /**
+     * Force-poll Trendyol for new shipment packages immediately (manual trigger).
+     *
+     * Queries packages over the last 7 days, creates WooCommerce orders for any
+     * packages not yet imported, and updates active order statuses.
+     *
+     * @since  1.2.0
+     * @return array|WP_Error Result summary array (`created`, `checked`, `skipped`, `last_poll`) or WP_Error.
+     */
+    public function force_poll_orders(): array|WP_Error {
+        if ( empty( $this->api->get_seller_id() ) ) {
+            return new WP_Error(
+                'trendyol_missing_credentials',
+                __( 'Trendyol API credentials are not configured.', 'woo-trendyol' )
+            );
+        }
+
+        $now        = time();
+        $start_date = ( $now - ( 7 * DAY_IN_SECONDS ) ) * 1000;
+        $end_date   = $now * 1000;
+
+        $this->logger->info(
+            sprintf(
+                'Manual force-fetch of Trendyol orders from %s to %s.',
+                gmdate( 'Y-m-d H:i:s', (int) ( $start_date / 1000 ) ),
+                gmdate( 'Y-m-d H:i:s', (int) ( $end_date   / 1000 ) )
+            )
+        );
+
+        $response = $this->api->get_shipment_packages( [
+            'startDate'        => $start_date,
+            'endDate'          => $end_date,
+            'orderByField'     => 'PackageLastModifiedDate',
+            'orderByDirection' => 'DESC',
+            'page'             => 0,
+            'size'             => 200,
+        ] );
+
+        if ( is_wp_error( $response ) ) {
+            $this->logger->error( 'Manual order fetch failed: ' . $response->get_error_message() );
+            return $response;
+        }
+
+        $packages = $response['content'] ?? [];
+        $created  = 0;
+        $skipped  = 0;
+
+        foreach ( $packages as $package ) {
+            if ( $this->create_wc_order_from_package( $package ) ) {
+                $created++;
+            } else {
+                $skipped++;
+            }
+        }
+
+        // Poll status updates for active orders to follow carrier status directly.
+        $this->update_active_orders_status();
+
+        // Persist the poll timestamp.
+        update_option( 'trendyol_last_order_poll', $now );
+
+        $this->logger->info(
+            sprintf(
+                'Manual order fetch complete. %d package(s) checked, %d new order(s) created, %d already imported.',
+                count( $packages ),
+                $created,
+                $skipped
+            )
+        );
+
+        return [
+            'checked'   => count( $packages ),
+            'created'   => $created,
+            'skipped'   => $skipped,
+            'last_poll' => wp_date( 'Y-m-d H:i:s', $now ),
+        ];
+    }
+
     // -----------------------------------------------------------------------
     // Order status notifications
     // -----------------------------------------------------------------------

@@ -81,6 +81,7 @@
 
     $( function () {
         initConnectionTest();
+        initFetchOrdersNow();
         initStatusRefresh();
         initSecretReveal();
         initHandlingTimeToggle();
@@ -222,6 +223,53 @@
             } )
             .always( function () {
                 $self.prop( 'disabled', false ).text( wooTrendyolAdmin.testConnectionText );
+            } );
+        } );
+    }
+
+    // =========================================================================
+    // Force Fetch New Orders Now
+    // =========================================================================
+
+    function initFetchOrdersNow() {
+        var $btns = $( '.wt-fetch-orders-now-btn' );
+        if ( ! $btns.length ) { return; }
+
+        $btns.on( 'click', function () {
+            var $clicked  = $( this );
+            var $wrap     = $clicked.closest( 'td, .wt-card' );
+            var $spinner  = $wrap.find( '.wt-fetch-orders-spinner' );
+            var $result   = $wrap.find( '.wt-fetch-orders-result' );
+            var fetchText = wooTrendyolAdmin.fetchOrdersText || 'Force Fetch New Orders Now';
+            var busyText  = wooTrendyolAdmin.fetchingOrdersText || 'Fetching Orders…';
+
+            $btns.prop( 'disabled', true );
+            $clicked.find( '.wt-fetch-orders-btn-label' ).text( busyText );
+            $spinner.addClass( 'is-active' );
+            $result.hide();
+
+            $.post( wooTrendyolAdmin.ajaxUrl, {
+                action: 'trendyol_fetch_orders_now',
+                nonce:  wooTrendyolAdmin.nonce
+            } )
+            .done( function ( response ) {
+                if ( response.success ) {
+                    if ( response.data.last_poll ) {
+                        $( '.wt-last-order-poll-time' ).text( response.data.last_poll );
+                    }
+                    showResult( $result, escHtml( response.data.message ), 'success' );
+                } else {
+                    var errMsg = ( response.data && response.data.message ) ? response.data.message : 'Failed to fetch orders.';
+                    showResult( $result, escHtml( errMsg ), 'error' );
+                }
+            } )
+            .fail( function () {
+                showResult( $result, 'HTTP request failed.', 'error' );
+            } )
+            .always( function () {
+                $btns.prop( 'disabled', false );
+                $clicked.find( '.wt-fetch-orders-btn-label' ).text( fetchText );
+                $spinner.removeClass( 'is-active' );
             } );
         } );
     }

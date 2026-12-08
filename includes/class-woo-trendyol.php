@@ -123,6 +123,15 @@ class Woo_Trendyol {
      */
     protected Woo_Trendyol_Import_Export $import_export;
 
+    /**
+     * Shared order sync instance.
+     *
+     * @since  1.2.0
+     * @access protected
+     * @var    Woo_Trendyol_Order_Sync $order_sync
+     */
+    protected Woo_Trendyol_Order_Sync $order_sync;
+
     // -----------------------------------------------------------------------
     // Constructor
     // -----------------------------------------------------------------------
@@ -209,6 +218,14 @@ class Woo_Trendyol {
 
         // Import/Export service.
         $this->import_export = new Woo_Trendyol_Import_Export();
+
+        // Order sync service.
+        $this->order_sync = new Woo_Trendyol_Order_Sync(
+            $this->plugin_name,
+            $this->version,
+            $this->api,
+            $this->logger
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -254,7 +271,8 @@ class Woo_Trendyol {
             $this->api,
             $this->logger,
             $this->category_helper,
-            $this->product_creator
+            $this->product_creator,
+            $this->order_sync
         );
 
         // Enqueue admin assets.
@@ -276,8 +294,9 @@ class Woo_Trendyol {
         $this->loader->add_action( 'save_post_product', $admin, 'save_product_meta_box', 10, 1 );
 
         // AJAX handlers — settings page.
-        $this->loader->add_action( 'wp_ajax_trendyol_test_connection',      $admin, 'ajax_test_connection' );
+        $this->loader->add_action( 'wp_ajax_trendyol_test_connection',       $admin, 'ajax_test_connection' );
         $this->loader->add_action( 'wp_ajax_trendyol_fetch_cargo_companies', $admin, 'ajax_fetch_cargo_companies' );
+        $this->loader->add_action( 'wp_ajax_trendyol_fetch_orders_now',      $admin, 'ajax_fetch_orders_now' );
 
         // AJAX handlers — bulk push.
         $this->loader->add_action( 'wp_ajax_trendyol_get_pushable_products', $admin, 'ajax_get_pushable_products' );
@@ -407,12 +426,7 @@ class Woo_Trendyol {
         $this->loader->add_action( 'woocommerce_restore_order_stock',        $product_sync, 'on_order_stock_restored', 10, 1 );
 
         // Order sync (polling + status notifications).
-        $order_sync = new Woo_Trendyol_Order_Sync(
-            $this->plugin_name,
-            $this->version,
-            $this->api,
-            $this->logger
-        );
+        $order_sync = $this->order_sync;
 
         $this->loader->add_filter( 'cron_schedules',                         $order_sync, 'register_cron_interval' );
         $this->loader->add_action( 'init',                                   $order_sync, 'maybe_schedule_cron' );

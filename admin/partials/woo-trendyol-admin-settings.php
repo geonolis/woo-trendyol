@@ -326,6 +326,37 @@ $tabs = [
             </div>
             <?php endif; ?>
 
+            <!-- Fetch New Orders Tool (all tabs) -->
+            <?php
+            $wt_last_order_poll      = (int) get_option( 'trendyol_last_order_poll', 0 );
+            $wt_last_order_poll_text = $wt_last_order_poll > 0
+                ? wp_date( 'Y-m-d H:i:s', $wt_last_order_poll )
+                : __( 'Never', 'woo-trendyol' );
+            ?>
+            <div class="wt-card wt-card--fetch-orders">
+                <h3><?php esc_html_e( 'Fetch New Orders', 'woo-trendyol' ); ?></h3>
+                <p class="description">
+                    <?php esc_html_e( 'Force an immediate check for new Trendyol orders and import them into WooCommerce right now.', 'woo-trendyol' ); ?>
+                </p>
+                <p class="description" style="margin-top: 6px; margin-bottom: 10px;">
+                    <?php
+                    printf(
+                        /* translators: %s: formatted last poll timestamp */
+                        esc_html__( 'Last order check: %s', 'woo-trendyol' ),
+                        '<strong class="wt-last-order-poll-time">' . esc_html( $wt_last_order_poll_text ) . '</strong>'
+                    );
+                    ?>
+                </p>
+                <div class="wt-bulk-action-row">
+                    <button type="button" id="wt-fetch-orders-now" class="button button-primary wt-fetch-orders-now-btn">
+                        <span class="dashicons dashicons-download"></span>
+                        <span class="wt-fetch-orders-btn-label"><?php esc_html_e( 'Force Fetch New Orders Now', 'woo-trendyol' ); ?></span>
+                    </button>
+                    <span class="spinner wt-fetch-orders-spinner" style="float:none;"></span>
+                </div>
+                <div class="wt-fetch-orders-result" style="display:none; margin-top: 10px;"></div>
+            </div>
+
             <!-- Bulk Push Tool (all tabs) -->
             <div class="wt-card wt-card--bulk-push">
                 <h3><?php esc_html_e( 'Bulk Push to Trendyol', 'woo-trendyol' ); ?></h3>

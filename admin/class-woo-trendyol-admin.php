@@ -95,6 +95,15 @@ class Woo_Trendyol_Admin {
     private Woo_Trendyol_Product_Creator $product_creator;
 
     /**
+     * Order sync handler.
+     *
+     * @since  1.2.0
+     * @access private
+     * @var    Woo_Trendyol_Order_Sync|null $order_sync
+     */
+    private ?Woo_Trendyol_Order_Sync $order_sync;
+
+    /**
      * Whether output buffering for created_via filter dropdown is currently active.
      *
      * @since  1.0.0
@@ -117,6 +126,7 @@ class Woo_Trendyol_Admin {
      * @param Woo_Trendyol_Logger           $logger          Shared logger.
      * @param Woo_Trendyol_Category_Helper  $category_helper Category resolution helper.
      * @param Woo_Trendyol_Product_Creator  $product_creator Product creation handler.
+     * @param Woo_Trendyol_Order_Sync|null  $order_sync      Optional order sync handler.
      */
     public function __construct(
         string $plugin_name,
@@ -124,7 +134,8 @@ class Woo_Trendyol_Admin {
         Woo_Trendyol_API_Client $api,
         Woo_Trendyol_Logger $logger,
         Woo_Trendyol_Category_Helper $category_helper,
-        Woo_Trendyol_Product_Creator $product_creator
+        Woo_Trendyol_Product_Creator $product_creator,
+        ?Woo_Trendyol_Order_Sync $order_sync = null
     ) {
         $this->plugin_name     = $plugin_name;
         $this->version         = $version;
@@ -132,6 +143,7 @@ class Woo_Trendyol_Admin {
         $this->logger          = $logger;
         $this->category_helper = $category_helper;
         $this->product_creator = $product_creator;
+        $this->order_sync      = $order_sync;
     }
 
     // -----------------------------------------------------------------------
@@ -208,6 +220,8 @@ class Woo_Trendyol_Admin {
                 'pendingText'        => __( 'Pending', 'woo-trendyol' ),
                 'successText'        => __( 'Success', 'woo-trendyol' ),
                 'resendText'         => __( 'Re-send to Trendyol', 'woo-trendyol' ),
+                'fetchOrdersText'    => __( 'Force Fetch New Orders Now', 'woo-trendyol' ),
+                'fetchingOrdersText' => __( 'Fetching Orders…', 'woo-trendyol' ),
             ]
         );
     }
@@ -763,6 +777,30 @@ class Woo_Trendyol_Admin {
             absint( $value ),
             esc_html__( 'minutes (minimum 5)', 'woo-trendyol' )
         );
+
+        if ( 'trendyol_order_poll_interval' === $option ) {
+            $last_poll      = (int) get_option( 'trendyol_last_order_poll', 0 );
+            $last_poll_text = $last_poll > 0
+                ? wp_date( 'Y-m-d H:i:s', $last_poll )
+                : __( 'Never', 'woo-trendyol' );
+            ?>
+            <button type="button" class="button button-secondary wt-fetch-orders-now-btn" style="margin-left: 10px; vertical-align: middle;">
+                <span class="dashicons dashicons-download" style="vertical-align: middle; margin-top: -2px;"></span>
+                <span class="wt-fetch-orders-btn-label"><?php esc_html_e( 'Force Fetch New Orders Now', 'woo-trendyol' ); ?></span>
+            </button>
+            <span class="spinner wt-fetch-orders-spinner" style="float: none; vertical-align: middle; margin-top: 0;"></span>
+            <p class="description">
+                <?php
+                printf(
+                    /* translators: %s: formatted last poll timestamp */
+                    esc_html__( 'Last order check: %s', 'woo-trendyol' ),
+                    '<strong class="wt-last-order-poll-time">' . esc_html( $last_poll_text ) . '</strong>'
+                );
+                ?>
+            </p>
+            <div class="wt-fetch-orders-result" style="display:none; margin-top: 8px;"></div>
+            <?php
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1817,6 +1855,64 @@ class Woo_Trendyol_Admin {
 
         wp_send_json_success( [
             'message' => __( 'Connection successful! Credentials are valid.', 'woo-trendyol' ),
+        ] );
+    }
+
+    /**
+     * Handle AJAX request to immediately fetch new orders from Trendyol.
+     *
+     * Action: wp_ajax_trendyol_fetch_orders_now
+     *
+     * @since 1.2.0
+     */
+    public function ajax_fetch_orders_now(): void {
+        check_ajax_referer( 'woo_trendyol_admin', 'nonce' );
+
+        if ( ! current_user_can( 'manage_woocommerce' ) ) {
+            wp_send_json_error( [ 'message' => __( 'Permission denied.', 'woo-trendyol' ) ] );
+        }
+
+        if ( ! $this->order_sync ) {
+            $this->order_sync = new Woo_Trendyol_Order_Sync(
+                $this->plugin_name,
+                $this->version,
+                $this->api,
+                $this->logger
+            );
+        }
+
+        $result = $this->order_sync->force_poll_orders();
+
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( [ 'message' => $result->get_error_message() ] );
+        }
+
+        $created = (int) ( $result['created'] ?? 0 );
+        $checked = (int) ( $result['checked'] ?? 0 );
+        $skipped = (int) ( $result['skipped'] ?? 0 );
+
+        if ( $created > 0 ) {
+            $message = sprintf(
+                /* translators: 1: number of new orders created, 2: total packages checked */
+                __( 'Order fetch complete: %1$d new order(s) imported into WooCommerce (%2$d package(s) checked).', 'woo-trendyol' ),
+                $created,
+                $checked
+            );
+        } else {
+            $message = sprintf(
+                /* translators: 1: total packages checked, 2: already imported count */
+                __( 'No new orders found (%1$d recent package(s) checked, %2$d already imported).', 'woo-trendyol' ),
+                $checked,
+                $skipped
+            );
+        }
+
+        wp_send_json_success( [
+            'message'   => $message,
+            'created'   => $created,
+            'checked'   => $checked,
+            'skipped'   => $skipped,
+            'last_poll' => $result['last_poll'] ?? wp_date( 'Y-m-d H:i:s' ),
         ] );
     }
 
